@@ -123,7 +123,8 @@ const help = {
     comandos: [
         ['!help', 'Mostra esta ajuda'],
         ['!log / !whatsnew / !updates / !new', 'Mostra o registro de novidades do updates.txt'],
-        ['!save', 'Salva o documento na lista e baixa em .json'],
+        ['!save', 'Força salvar no cache e na nuvem (quando há alterações)'],
+        ['!json', 'Exporta o documento atual em .json'],
         ['!undo', 'Desfaz a última alteração'],
         ['!redo', 'Refaz uma alteração desfeita'],
         ['!clear', 'Limpa o conteúdo do documento'],
@@ -134,7 +135,7 @@ const help = {
     configuracoes: [
         ['!autocap on/off', 'Ativa ou desativa maiúsculas automáticas'],
         ['!autolink on/off', 'Ativa ou desativa links automáticos'],
-        ['!theme [light/dark/dracula/parchment/forest/midnight/auto]', 'Troca o tema do documento']
+        ['!theme [' + (typeof AVAILABLE_THEMES !== 'undefined' ? [...AVAILABLE_THEMES, 'auto'].join('/') : 'light/dark/dracula/parchment/forest/midnight/mono/bordo/lavender/vanilla/auto') + ']', 'Troca o tema do documento']
     ],
     data: [
         ['date', 'Insere a data atual'],
@@ -355,6 +356,10 @@ function createMediaNode(content) {
 }
 
 function handleInstantCommand(line, fullText) {
+    const validThemes = typeof AVAILABLE_THEMES !== 'undefined'
+        ? AVAILABLE_THEMES
+        : ['light', 'dark', 'dracula', 'parchment', 'forest', 'midnight', 'mono', 'bordo', 'lavender', 'vanilla'];
+
     if (line.startsWith('!help')) {
         const topic = line.slice('!help'.length).trim().toLowerCase();
         return { stop: false, nodes: buildHelpFragment(topic) };
@@ -368,9 +373,13 @@ function handleInstantCommand(line, fullText) {
         return { stop: false, nodes: [], saveAfterRender: true };
     }
 
+    if (line === '!json') {
+        return { stop: false, nodes: [], exportJson: true };
+    }
+
     if (line.startsWith('!theme')) {
         const mode = line.split(/\s+/)[1]?.toLowerCase();
-        const validModes = [...AVAILABLE_THEMES, 'auto'];
+        const validModes = [...validThemes, 'auto'];
         if (!validModes.includes(mode)) {
             const p = document.createElement('p');
             p.textContent = `⚠️ Temas disponíveis: ${validModes.join(', ')}`;
@@ -456,7 +465,8 @@ function interpretarDocumentoCorrido(flow, rawText) {
     const pendingAsyncLoaders = [];
     let currentUl = null;
     let paragraphBuffer = [];
-    let shouldSaveJson = false;
+    let shouldSaveDoc = false;
+    let shouldExportJson = false;
 
     function flushParagraph() {
         if (!paragraphBuffer.length) return;
@@ -485,7 +495,8 @@ function interpretarDocumentoCorrido(flow, rawText) {
         const cmd = handleInstantCommand(line, rawText);
         if (cmd) {
             if (cmd.stop) return;
-            if (cmd.saveAfterRender) shouldSaveJson = true;
+            if (cmd.saveAfterRender) shouldSaveDoc = true;
+            if (cmd.exportJson) shouldExportJson = true;
             closeList();
             flushParagraph();
             cmd.nodes.forEach(node => fragment.appendChild(node));
@@ -589,13 +600,35 @@ function interpretarDocumentoCorrido(flow, rawText) {
         appendAsyncNodesToFlow(flow, loader());
     });
 
-    if (shouldSaveJson) {
+    if (shouldSaveDoc) {
         const renderedHtml = flow.innerHTML.trim();
-        if (typeof window.sincronizarDocumentoAtualNaLista === 'function') {
-            window.sincronizarDocumentoAtualNaLista(renderedHtml, true);
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('cales_documento_html', renderedHtml);
+        }
+
+        const hasChanges =
+            typeof window.temAlteracaoParaSalvar === 'function'
+                ? window.temAlteracaoParaSalvar(renderedHtml)
+                : true;
+
+        const statusP = document.createElement('p');
+
+        if (!hasChanges) {
+            statusP.textContent = 'Nenhuma alteração desde o último salvamento.';
+        } else if (typeof window.sincronizarDocumentoAtualNaLista === 'function') {
+            window.sincronizarDocumentoAtualNaLista(renderedHtml, false);
+            statusP.textContent = 'Documento salvo no cache e na nuvem.';
+        }
+
+        flow.appendChild(statusP);
+    }
+
+    if (shouldExportJson) {
+        const renderedHtml = flow.innerHTML.trim();
+        if (typeof window.exportarDocumentoAtualJSON === 'function') {
+            window.exportarDocumentoAtualJSON(renderedHtml);
         } else if (typeof exportDocumentJSON === 'function') {
             exportDocumentJSON(renderedHtml);
         }
-    }
-        }
-                
+        const jsonP = document.createElement('p');
+        jsonP.textContent = 'Arquivo .json exportado.
