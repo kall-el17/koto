@@ -84,6 +84,29 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
+    function hasUnsavedChanges(html) {
+        const cleanHtml = (html || '').trim();
+        const temp = document.createElement('div');
+        temp.innerHTML = cleanHtml;
+        if (!cleanHtml || !temp.textContent.trim()) return false;
+
+        const activeId = getActiveDocId();
+        if (!activeId) return true;
+
+        const docs = getSavedDocuments();
+        const currentDoc = docs.find(d => d.id === activeId);
+        if (!currentDoc) return true;
+
+        return (currentDoc.contentHtml || '').trim() !== cleanHtml;
+    }
+
+    function exportCurrentDocJSON(html) {
+        const cleanHtml = (html || '').trim();
+        const payload = buildDocPayload(cleanHtml);
+        downloadDocJSON(payload);
+        return payload;
+    }
+
     function syncDocumentHtml(html, downloadJson = false) {
         const cleanHtml = (html || '').trim();
         const temp = document.createElement('div');
@@ -107,6 +130,10 @@
             downloadDocJSON(payload);
         }
 
+        if (typeof window.CalishNuvem?.saveDoc === 'function') {
+            window.CalishNuvem.saveDoc(payload).catch(() => {});
+        }
+
         renderDocumentsList(docs);
         return payload;
     }
@@ -122,6 +149,8 @@
     }
 
     window.sincronizarDocumentoAtualNaLista = syncDocumentHtml;
+    window.temAlteracaoParaSalvar = hasUnsavedChanges;
+    window.exportarDocumentoAtualJSON = exportCurrentDocJSON;
 
     function createNewDocument() {
         upsertCurrentDocument(true);
@@ -212,7 +241,7 @@
             return;
         }
 
-        const label = formatShortEmail(activeUser.email || activeUser.uid);
+        const label = formatShortEmail(activeUser.displayName || activeUser.email || activeUser.uid);
         cta.innerHTML = `
             <span style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;">
                 <span title="${activeUser.email || ''}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--h1-color);">${label}</span>
@@ -365,4 +394,4 @@
         injectUI();
     }
 })();
-        
+            
