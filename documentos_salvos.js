@@ -284,6 +284,15 @@
             <div id="saved-docs-list" class="saved-docs-list"></div>
         `;
 
+        const cloudCta = document.createElement('div');
+        cloudCta.id = 'docs-cloud-cta';
+        cloudCta.className = 'docs-cloud-cta';
+        if (window.CalishAuth?.getUser?.()) {
+            cloudCta.classList.add('hidden');
+        }
+        cloudCta.innerHTML = `<a href="login.html">Crie uma conta</a> para salvar seus documentos na nuvem!`;
+        drawer.appendChild(cloudCta);
+
         document.body.append(menuBtn, backdrop, drawer);
 
         menuBtn.addEventListener('click', e => {
@@ -312,4 +321,4 @@
         injectUI();
     }
 })();
-
+        
