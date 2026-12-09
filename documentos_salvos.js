@@ -107,7 +107,7 @@
             downloadDocJSON(payload);
         }
 
-        renderDocumentsList();
+        renderDocumentsList(docs);
         return payload;
     }
 
@@ -175,7 +175,7 @@
             if (typeof saveHistoryState === 'function') saveHistoryState();
         }
 
-        renderDocumentsList();
+        renderDocumentsList(docs);
         closeDrawer();
     }
 
@@ -188,14 +188,50 @@
             setActiveDocId(null);
         }
 
-        renderDocumentsList();
+        if (typeof window.CalishNuvem?.removeDoc === 'function') {
+            window.CalishNuvem.removeDoc(docId).catch(() => {});
+        }
+
+        renderDocumentsList(docs);
     }
 
-    function renderDocumentsList() {
+    function formatShortEmail(email) {
+        const clean = String(email || '').trim();
+        if (!clean) return '';
+        return clean.length > 16 ? clean.slice(0, 13) + '...' : clean;
+    }
+
+    function updateAccountFooter(user) {
+        const cta = document.getElementById('docs-cloud-cta');
+        if (!cta) return;
+
+        const activeUser = user !== undefined ? user : window.CalishAuth?.getUser?.() || null;
+
+        if (!activeUser) {
+            cta.innerHTML = `<a href="login.html">Crie uma conta</a> para salvar seus documentos na nuvem!`;
+            return;
+        }
+
+        const label = formatShortEmail(activeUser.email || activeUser.uid);
+        cta.innerHTML = `
+            <span style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;">
+                <span title="${activeUser.email || ''}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--h1-color);">${label}</span>
+                <button type="button" id="docs-cloud-logout-btn" style="border:1px solid var(--border-color);background:var(--btn-bg);color:var(--btn-text);border-radius:5px;padding:2px 7px;font-size:8.5pt;font-weight:700;cursor:pointer;flex-shrink:0;">Sair</button>
+            </span>
+        `;
+
+        document.getElementById('docs-cloud-logout-btn')?.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            window.CalishAuth?.logout?.().catch(() => {});
+        });
+    }
+
+    function renderDocumentsList(customDocs) {
         const listEl = document.getElementById('saved-docs-list');
         if (!listEl) return;
 
-        const docs = getSavedDocuments();
+        const docs = Array.isArray(customDocs) ? customDocs : getSavedDocuments();
         const activeId = getActiveDocId();
         listEl.innerHTML = '';
 
@@ -244,8 +280,13 @@
 
         upsertCurrentDocument(false);
         renderDocumentsList();
+        updateAccountFooter();
         drawer.classList.add('open');
         backdrop.classList.add('open');
+
+        if (typeof window.CalishNuvem?.syncNow === 'function') {
+            window.CalishNuvem.syncNow().catch(() => {});
+        }
     }
 
     function closeDrawer() {
@@ -287,13 +328,11 @@
         const cloudCta = document.createElement('div');
         cloudCta.id = 'docs-cloud-cta';
         cloudCta.className = 'docs-cloud-cta';
-        if (window.CalishAuth?.getUser?.()) {
-            cloudCta.classList.add('hidden');
-        }
-        cloudCta.innerHTML = `<a href="login.html">Crie uma conta</a> para salvar seus documentos na nuvem!`;
         drawer.appendChild(cloudCta);
 
         document.body.append(menuBtn, backdrop, drawer);
+
+        updateAccountFooter();
 
         menuBtn.addEventListener('click', e => {
             e.stopPropagation();
@@ -315,10 +354,15 @@
         }
     }
 
+    window.renderizarListaDocumentos = renderDocumentsList;
+    window.atualizarRodapeContaDocs = updateAccountFooter;
+    window.obterDocumentosLocais = getSavedDocuments;
+    window.salvarDocumentosLocais = setSavedDocuments;
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', injectUI);
     } else {
         injectUI();
     }
 })();
-        
+                
