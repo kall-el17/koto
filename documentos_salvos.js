@@ -1,0 +1,315 @@
+(function () {
+    const STORAGE_DOCS_KEY = 'cales_documentos_salvos';
+    const STORAGE_ACTIVE_ID_KEY = 'cales_documento_ativo_id';
+
+    function getSavedDocuments() {
+        try {
+            const list = JSON.parse(localStorage.getItem(STORAGE_DOCS_KEY) || '[]');
+            return Array.isArray(list) ? list : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function setSavedDocuments(docs) {
+        localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(docs));
+    }
+
+    function getActiveDocId() {
+        return localStorage.getItem(STORAGE_ACTIVE_ID_KEY) || null;
+    }
+
+    function setActiveDocId(id) {
+        if (id) {
+            localStorage.setItem(STORAGE_ACTIVE_ID_KEY, id);
+        } else {
+            localStorage.removeItem(STORAGE_ACTIVE_ID_KEY);
+        }
+    }
+
+    function extractDocTitle(html) {
+        const temp = document.createElement('div');
+        temp.innerHTML = html || '';
+        const firstHeading = temp.querySelector('h1, h2, h3, h4, h5, h6');
+        if (firstHeading && firstHeading.textContent.trim()) {
+            return firstHeading.textContent.trim().slice(0, 40);
+        }
+        const firstText = temp.textContent
+            .split('\n')
+            .map(line => line.replace(/^#+\s*/, '').trim())
+            .find(Boolean);
+
+        return firstText ? firstText.slice(0, 40) : 'Documento';
+    }
+
+    function buildDocPayload(html) {
+        const cleanHtml = (html || '').trim();
+        const calesText =
+            typeof htmlToCales === 'function' ? htmlToCales(cleanHtml).trim() : cleanHtml;
+
+        return {
+            id: getActiveDocId() || 'doc_' + Date.now(),
+            title: extractDocTitle(cleanHtml),
+            savedAt: new Date().toISOString(),
+            theme: typeof getThemePreference === 'function' ? getThemePreference() : 'auto',
+            settings: {
+                autocap: typeof getSetting === 'function' ? getSetting('autocap') : false,
+                autolink: typeof getSetting === 'function' ? getSetting('autolink') : false
+            },
+            vocabulary: typeof getVocabulary === 'function' ? getVocabulary() : {},
+            counters: typeof getCounters === 'function' ? getCounters() : {},
+            contentCales: calesText,
+            contentHtml: cleanHtml
+        };
+    }
+
+    function downloadDocJSON(payload) {
+        const jsonStr = JSON.stringify(payload, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const safeName =
+            (payload.title || 'documento')
+                .toLowerCase()
+                .replace(/[^a-z0-9à-ú_-]+/gi, '-')
+                .replace(/^-+|-+$/g, '') || 'documento';
+        const stamp = new Date().toISOString().slice(0, 10);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeName}-${stamp}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function syncDocumentHtml(html, downloadJson = false) {
+        const cleanHtml = (html || '').trim();
+        const temp = document.createElement('div');
+        temp.innerHTML = cleanHtml;
+        if (!cleanHtml || !temp.textContent.trim()) return null;
+
+        const payload = buildDocPayload(cleanHtml);
+        const docs = getSavedDocuments();
+        const existingIndex = docs.findIndex(d => d.id === payload.id);
+
+        if (existingIndex >= 0) {
+            docs[existingIndex] = payload;
+        } else {
+            docs.unshift(payload);
+        }
+
+        setSavedDocuments(docs);
+        setActiveDocId(payload.id);
+
+        if (downloadJson) {
+            downloadDocJSON(payload);
+        }
+
+        renderDocumentsList();
+        return payload;
+    }
+
+    function upsertCurrentDocument(downloadJson = false) {
+        const flow =
+            typeof getFlowElement === 'function'
+                ? getFlowElement()
+                : document.getElementById('doc-flow');
+        if (!flow) return null;
+
+        return syncDocumentHtml(flow.innerHTML, downloadJson);
+    }
+
+    window.sincronizarDocumentoAtualNaLista = syncDocumentHtml;
+
+    function createNewDocument() {
+        upsertCurrentDocument(true);
+
+        setActiveDocId(null);
+        localStorage.removeItem('cales_documento_html');
+
+        if (typeof restoreDocument === 'function') {
+            restoreDocument('');
+        } else {
+            const flow = document.getElementById('doc-flow');
+            if (flow) flow.innerHTML = '';
+        }
+
+        if (typeof docHistory !== 'undefined' && Array.isArray(docHistory)) {
+            docHistory.length = 0;
+            if (typeof docRedoStack !== 'undefined') docRedoStack.length = 0;
+            if (typeof saveHistoryState === 'function') saveHistoryState();
+        }
+
+        renderDocumentsList();
+        closeDrawer();
+
+        const flow = document.getElementById('doc-flow');
+        if (flow) flow.focus({ preventScroll: true });
+    }
+
+    function openSavedDocument(docId) {
+        const currentId = getActiveDocId();
+        if (currentId !== docId) {
+            upsertCurrentDocument(false);
+        }
+
+        const docs = getSavedDocuments();
+        const targetDoc = docs.find(d => d.id === docId);
+        if (!targetDoc) return;
+
+        setActiveDocId(targetDoc.id);
+
+        if (typeof restoreDocument === 'function') {
+            restoreDocument(targetDoc.contentHtml || '');
+        } else {
+            const flow = document.getElementById('doc-flow');
+            if (flow) flow.innerHTML = targetDoc.contentHtml || '';
+            localStorage.setItem('cales_documento_html', targetDoc.contentHtml || '');
+        }
+
+        if (typeof docHistory !== 'undefined' && Array.isArray(docHistory)) {
+            docHistory.length = 0;
+            if (typeof docRedoStack !== 'undefined') docRedoStack.length = 0;
+            if (typeof saveHistoryState === 'function') saveHistoryState();
+        }
+
+        renderDocumentsList();
+        closeDrawer();
+    }
+
+    function deleteSavedDocument(docId, event) {
+        event.stopPropagation();
+        const docs = getSavedDocuments().filter(d => d.id !== docId);
+        setSavedDocuments(docs);
+
+        if (getActiveDocId() === docId) {
+            setActiveDocId(null);
+        }
+
+        renderDocumentsList();
+    }
+
+    function renderDocumentsList() {
+        const listEl = document.getElementById('saved-docs-list');
+        if (!listEl) return;
+
+        const docs = getSavedDocuments();
+        const activeId = getActiveDocId();
+        listEl.innerHTML = '';
+
+        if (!docs.length) {
+            const empty = document.createElement('p');
+            empty.className = 'docs-empty-msg';
+            empty.textContent = 'Sem documentos para listar :/';
+            listEl.appendChild(empty);
+            return;
+        }
+
+        docs.forEach(doc => {
+            const item = document.createElement('div');
+            item.className = 'saved-doc-item' + (doc.id === activeId ? ' active' : '');
+            item.setAttribute('role', 'button');
+            item.setAttribute('tabindex', '0');
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'saved-doc-title';
+            titleSpan.textContent = doc.title || 'Documento';
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'saved-doc-del';
+            delBtn.title = 'Remover da lista';
+            delBtn.textContent = '×';
+            delBtn.addEventListener('click', e => deleteSavedDocument(doc.id, e));
+
+            item.addEventListener('click', () => openSavedDocument(doc.id));
+            item.addEventListener('keydown', e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openSavedDocument(doc.id);
+                }
+            });
+
+            item.append(titleSpan, delBtn);
+            listEl.appendChild(item);
+        });
+    }
+
+    function openDrawer() {
+        const drawer = document.getElementById('docs-drawer');
+        const backdrop = document.getElementById('docs-backdrop');
+        if (!drawer || !backdrop) return;
+
+        upsertCurrentDocument(false);
+        renderDocumentsList();
+        drawer.classList.add('open');
+        backdrop.classList.add('open');
+    }
+
+    function closeDrawer() {
+        const drawer = document.getElementById('docs-drawer');
+        const backdrop = document.getElementById('docs-backdrop');
+        if (!drawer || !backdrop) return;
+
+        drawer.classList.remove('open');
+        backdrop.classList.remove('open');
+    }
+
+    function injectUI() {
+        if (!document.body || document.getElementById('docs-menu-btn')) return;
+
+        const menuBtn = document.createElement('button');
+        menuBtn.id = 'docs-menu-btn';
+        menuBtn.className = 'docs-menu-btn no-print';
+        menuBtn.type = 'button';
+        menuBtn.setAttribute('aria-label', 'Abrir documentos salvos');
+        menuBtn.textContent = '☰';
+
+        const backdrop = document.createElement('div');
+        backdrop.id = 'docs-backdrop';
+        backdrop.className = 'docs-backdrop no-print';
+
+        const drawer = document.createElement('aside');
+        drawer.id = 'docs-drawer';
+        drawer.className = 'docs-drawer no-print';
+        drawer.setAttribute('aria-label', 'Documentos salvos');
+
+        drawer.innerHTML = `
+            <div class="docs-drawer-header">
+                <span class="docs-drawer-title">Documentos salvos:</span>
+                <button type="button" id="docs-new-btn" class="docs-new-btn" title="Salvar atual em JSON e criar novo">+</button>
+            </div>
+            <div id="saved-docs-list" class="saved-docs-list"></div>
+        `;
+
+        document.body.append(menuBtn, backdrop, drawer);
+
+        menuBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            if (drawer.classList.contains('open')) {
+                closeDrawer();
+            } else {
+                openDrawer();
+            }
+        });
+
+        backdrop.addEventListener('click', closeDrawer);
+        document.getElementById('docs-new-btn')?.addEventListener('click', createNewDocument);
+
+        const existingHtml = localStorage.getItem('cales_documento_html');
+        if (existingHtml && existingHtml.trim()) {
+            syncDocumentHtml(existingHtml, false);
+        } else {
+            renderDocumentsList();
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', injectUI);
+    } else {
+        injectUI();
+    }
+})();
+
