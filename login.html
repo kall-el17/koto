@@ -30,6 +30,36 @@
             font-size: 9.5pt;
             color: var(--text-muted);
         }
+        .auth-google-btn {
+            width: 100%;
+            height: 40px;
+            border: 1px solid var(--border-color);
+            border-radius: 7px;
+            background: var(--btn-bg);
+            color: var(--btn-text);
+            font-size: 9.5pt;
+            font-weight: 700;
+            cursor: pointer;
+            margin-bottom: 12px;
+        }
+        .auth-google-btn:active {
+            background: var(--btn-active-bg);
+        }
+        .auth-divider {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 4px 0 14px;
+            color: var(--text-muted);
+            font-size: 8.5pt;
+        }
+        .auth-divider::before,
+        .auth-divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: var(--border-color);
+        }
         .auth-tabs {
             display: flex;
             gap: 8px;
@@ -148,6 +178,12 @@
             </div>
 
             <div id="auth-panels" class="auth-panels">
+                <button type="button" id="auth-google-btn" class="auth-google-btn">
+                    Continuar com Google
+                </button>
+
+                <div class="auth-divider">ou use e-mail e senha</div>
+
                 <div class="auth-tabs" role="tablist">
                     <button type="button" id="tab-login-btn" class="auth-tab-btn active" role="tab" aria-selected="true">Login</button>
                     <button type="button" id="tab-register-btn" class="auth-tab-btn" role="tab" aria-selected="false">Criar conta</button>
