@@ -1,6 +1,8 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {
     getAuth,
+    GoogleAuthProvider,
+    signInWithPopup,
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
     sendEmailVerification,
@@ -28,6 +30,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
 const listeners = new Set();
 let allowVerifiedSession = false;
 
@@ -83,6 +86,33 @@ function redirectToEditorIfOnLogin() {
     if (window.location.pathname.endsWith('login.html')) {
         window.location.href = 'index.html';
     }
+}
+
+async function loginWithGoogle() {
+    setStatus('Abrindo login com Google...');
+    const cred = await signInWithPopup(auth, googleProvider);
+    const user = cred.user;
+
+    try {
+        await setDoc(
+            doc(db, 'users', user.uid),
+            {
+                uid: user.uid,
+                nome: user.displayName || '',
+                displayName: user.displayName || '',
+                email: user.email || '',
+                provider: 'google',
+                updatedAt: new Date().toISOString()
+            },
+            { merge: true }
+        );
+    } catch {
+    }
+
+    allowVerifiedSession = true;
+    setStatus('Conectado com o Google!');
+    redirectToEditorIfOnLogin();
+    return user;
 }
 
 async function login(email, password) {
@@ -162,6 +192,7 @@ async function register({ name, displayName, email, password, passwordConfirm })
                 nome: cleanName,
                 displayName: cleanDisplayName,
                 email: cleanEmail,
+                provider: 'password',
                 createdAt: new Date().toISOString()
             },
             { merge: true }
@@ -183,6 +214,7 @@ async function logout() {
 }
 
 function bindEvents() {
+    const googleBtn = document.getElementById('auth-google-btn');
     const tabLoginBtn = document.getElementById('tab-login-btn');
     const tabRegisterBtn = document.getElementById('tab-register-btn');
 
@@ -199,6 +231,14 @@ function bindEvents() {
     const registerBtn = document.getElementById('auth-register-btn');
 
     const logoutBtn = document.getElementById('auth-logout-btn');
+
+    googleBtn?.addEventListener('click', async () => {
+        try {
+            await loginWithGoogle();
+        } catch (err) {
+            setStatus(err.message || 'Erro ao entrar com Google.', true);
+        }
+    });
 
     tabLoginBtn?.addEventListener('click', () => setActiveTab('login'));
     tabRegisterBtn?.addEventListener('click', () => setActiveTab('register'));
@@ -264,6 +304,7 @@ window.CalishAuth = {
     app,
     auth,
     login,
+    loginWithGoogle,
     register,
     resetPassword,
     logout,
