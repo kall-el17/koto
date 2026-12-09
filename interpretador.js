@@ -51,12 +51,78 @@ function parseFormatting(text) {
 }
 
 /* =========================
+   UPDATES (.TXT)
+========================= */
+
+const UPDATES_FILE_URL = 'updates.txt';
+const UPDATES_CACHE_KEY = 'cales_updates_txt_cache';
+let updatesCacheMemory = null;
+
+async function fetchUpdatesText() {
+    if (typeof updatesCacheMemory === 'string') {
+        return updatesCacheMemory;
+    }
+
+    try {
+        const res = await fetch(UPDATES_FILE_URL, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        updatesCacheMemory = text;
+        try {
+            localStorage.setItem(UPDATES_CACHE_KEY, text);
+        } catch {}
+        return text;
+    } catch {
+        try {
+            const cached = localStorage.getItem(UPDATES_CACHE_KEY);
+            if (typeof cached === 'string') {
+                updatesCacheMemory = cached;
+                return cached;
+            }
+        } catch {}
+        return null;
+    }
+}
+
+function buildNodesFromRawText(rawText) {
+    const wrapper = document.createElement('div');
+    interpretarDocumentoCorrido(wrapper, rawText);
+    return Array.from(wrapper.childNodes);
+}
+
+function appendAsyncNodesToFlow(flow, promiseOrText) {
+    const placeholder = document.createElement('p');
+    placeholder.textContent = 'Carregando novidades...';
+    flow.appendChild(placeholder);
+
+    Promise.resolve(promiseOrText)
+        .then(rawText => {
+            if (!placeholder.isConnected) return;
+            if (!rawText || !rawText.trim()) {
+                placeholder.textContent = '⚠️ Não foi possível carregar updates.txt.';
+                return;
+            }
+            const nodes = buildNodesFromRawText(rawText);
+            placeholder.replaceWith(...nodes);
+            if (typeof autoSave === 'function') {
+                autoSave(false);
+            }
+        })
+        .catch(() => {
+            if (placeholder.isConnected) {
+                placeholder.textContent = '⚠️ Erro ao ler updates.txt.';
+            }
+        });
+}
+
+/* =========================
    HELP
 ========================= */
 
 const help = {
     comandos: [
         ['!help', 'Mostra esta ajuda'],
+        ['!log / !whatsnew / !updates / !new', 'Mostra o registro de novidades do updates.txt'],
         ['!save', 'Salva o documento na lista e baixa em .json'],
         ['!undo', 'Desfaz a última alteração'],
         ['!redo', 'Refaz uma alteração desfeita'],
@@ -294,6 +360,10 @@ function handleInstantCommand(line, fullText) {
         return { stop: false, nodes: buildHelpFragment(topic) };
     }
 
+    if (/^!(log|whatsnew|updates|new)(\s|$)/i.test(line)) {
+        return { stop: false, nodes: [], asyncLoader: fetchUpdatesText };
+    }
+
     if (line === '!save') {
         return { stop: false, nodes: [], saveAfterRender: true };
     }
@@ -383,6 +453,7 @@ function handleInstantCommand(line, fullText) {
 function interpretarDocumentoCorrido(flow, rawText) {
     const lines = rawText.split('\n');
     const fragment = document.createDocumentFragment();
+    const pendingAsyncLoaders = [];
     let currentUl = null;
     let paragraphBuffer = [];
     let shouldSaveJson = false;
@@ -418,6 +489,9 @@ function interpretarDocumentoCorrido(flow, rawText) {
             closeList();
             flushParagraph();
             cmd.nodes.forEach(node => fragment.appendChild(node));
+            if (typeof cmd.asyncLoader === 'function') {
+                pendingAsyncLoaders.push(cmd.asyncLoader);
+            }
             continue;
         }
 
@@ -511,6 +585,10 @@ function interpretarDocumentoCorrido(flow, rawText) {
     flow.innerHTML = '';
     flow.appendChild(fragment);
 
+    pendingAsyncLoaders.forEach(loader => {
+        appendAsyncNodesToFlow(flow, loader());
+    });
+
     if (shouldSaveJson) {
         const renderedHtml = flow.innerHTML.trim();
         if (typeof window.sincronizarDocumentoAtualNaLista === 'function') {
@@ -519,5 +597,5 @@ function interpretarDocumentoCorrido(flow, rawText) {
             exportDocumentJSON(renderedHtml);
         }
     }
-}
-
+        }
+                
