@@ -1,6 +1,16 @@
 (function () {
     const STORAGE_DOCS_KEY = 'cales_documentos_salvos';
     const STORAGE_ACTIVE_ID_KEY = 'cales_documento_ativo_id';
+    const DEFAULT_AVATAR = 'https://i.postimg.cc/Kj7ntTW0/Picsart-26-12-09-01-53-36-447.jpg';
+
+    function getLocalAvatar(uid) {
+        if (!uid) return DEFAULT_AVATAR;
+        try {
+            return localStorage.getItem(`cales_avatar_${uid}`) || DEFAULT_AVATAR;
+        } catch {
+            return DEFAULT_AVATAR;
+        }
+    }
 
     function getSavedDocuments() {
         try {
@@ -224,10 +234,10 @@
         renderDocumentsList(docs);
     }
 
-    function formatShortEmail(email) {
-        const clean = String(email || '').trim();
+    function formatShortLabel(text) {
+        const clean = String(text || '').trim();
         if (!clean) return '';
-        return clean.length > 16 ? clean.slice(0, 13) + '...' : clean;
+        return clean.length > 14 ? clean.slice(0, 11) + '...' : clean;
     }
 
     function updateAccountFooter(user) {
@@ -241,13 +251,23 @@
             return;
         }
 
-        const label = formatShortEmail(activeUser.displayName || activeUser.email || activeUser.uid);
+        const avatarSrc = getLocalAvatar(activeUser.uid);
+        const label = formatShortLabel(activeUser.displayName || activeUser.email || activeUser.uid);
+
         cta.innerHTML = `
-            <span style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;">
-                <span title="${activeUser.email || ''}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--h1-color);">${label}</span>
+            <span style="display:inline-flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">
+                <a href="conta.html" title="Gerenciar conta (${activeUser.email || ''})" style="display:inline-flex;align-items:center;gap:7px;min-width:0;flex:1;font-weight:700;color:var(--h1-color);text-decoration:none;cursor:pointer;">
+                    <img id="docs-cloud-avatar" src="${avatarSrc}" alt="Avatar" style="width:24px;height:24px;border-radius:50%;object-fit:cover;border:1px solid var(--highlight-border);flex-shrink:0;">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:underline;">${label}</span>
+                </a>
                 <button type="button" id="docs-cloud-logout-btn" style="border:1px solid var(--border-color);background:var(--btn-bg);color:var(--btn-text);border-radius:5px;padding:2px 7px;font-size:8.5pt;font-weight:700;cursor:pointer;flex-shrink:0;">Sair</button>
             </span>
         `;
+
+        const avatarImg = document.getElementById('docs-cloud-avatar');
+        avatarImg?.addEventListener('error', () => {
+            avatarImg.src = DEFAULT_AVATAR;
+        });
 
         document.getElementById('docs-cloud-logout-btn')?.addEventListener('click', e => {
             e.preventDefault();
@@ -394,4 +414,4 @@
         injectUI();
     }
 })();
- 
+                
