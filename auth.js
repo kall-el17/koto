@@ -38,10 +38,9 @@ function updateUI(user) {
     const formBox = document.getElementById('auth-form');
     const loggedBox = document.getElementById('auth-logged-box');
     const emailLabel = document.getElementById('auth-user-email');
-    const cloudCta = document.getElementById('docs-cloud-cta');
 
-    if (cloudCta) {
-        cloudCta.classList.toggle('hidden', Boolean(user));
+    if (typeof window.atualizarRodapeContaDocs === 'function') {
+        window.atualizarRodapeContaDocs(user);
     }
 
     if (user) {
