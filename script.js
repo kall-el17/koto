@@ -5,7 +5,6 @@ let docHistory = [];
 let docRedoStack = [];
 
 const MAX_HISTORY = 30;
-const AVAILABLE_THEMES = ['light', 'dark', 'dracula', 'parchment', 'forest', 'midnight'];
 
 const FORMAT_MARKERS = {
     bold: '**',
@@ -17,37 +16,6 @@ const FORMAT_MARKERS = {
 
 let saveTimer = null;
 let viewportRaf = null;
-
-function getThemePreference() {
-    const savedTheme = localStorage.getItem('cales_theme');
-    if (savedTheme && AVAILABLE_THEMES.includes(savedTheme)) {
-        return savedTheme;
-    }
-    return 'auto';
-}
-
-function setThemePreference(mode) {
-    if (mode === 'auto') {
-        localStorage.removeItem('cales_theme');
-    } else if (AVAILABLE_THEMES.includes(mode)) {
-        localStorage.setItem('cales_theme', mode);
-    }
-    syncBrowserTheme();
-}
-
-function syncBrowserTheme() {
-    const pref = getThemePreference();
-    const root = document.documentElement;
-
-    if (pref === 'auto') {
-        root.removeAttribute('data-theme');
-        root.style.colorScheme = 'light dark';
-        return;
-    }
-
-    root.dataset.theme = pref;
-    root.style.colorScheme = pref === 'light' || pref === 'parchment' ? 'light' : 'dark';
-}
 
 function getContainer() {
     return document.getElementById('editor-container') || document.body;
@@ -75,7 +43,7 @@ function exportDocumentJSON(customHtml) {
     const payload = {
         app: 'cales-writer',
         savedAt: new Date().toISOString(),
-        theme: getThemePreference(),
+        theme: typeof getThemePreference === 'function' ? getThemePreference() : 'auto',
         settings: {
             autocap: getSetting('autocap'),
             autolink: getSetting('autolink')
@@ -386,10 +354,9 @@ function commitFlowDocument(flow, keepEditing = false) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    syncBrowserTheme();
-
-    const mediaQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
-    mediaQuery?.addEventListener?.('change', syncBrowserTheme);
+    if (typeof syncBrowserTheme === 'function') {
+        syncBrowserTheme();
+    }
 
     const flow = getFlowElement();
     const saved = localStorage.getItem('cales_documento_html');
@@ -465,3 +432,4 @@ document.addEventListener('focusout', event => {
         commitFlowDocument(flow, false);
     }
 });
+                            
