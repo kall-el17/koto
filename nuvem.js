@@ -9,10 +9,7 @@ import {
     orderBy
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
-const STORAGE_DOCS_KEY = 'cales_documentos_salvos';
-const STORAGE_ACTIVE_ID_KEY = 'cales_documento_ativo_id';
-
-const db = getFirestore();
+const db = window.CalishAuth?.app ? getFirestore(window.CalishAuth.app) : getFirestore();
 let currentUser = null;
 let saveTimer = null;
 
@@ -20,17 +17,24 @@ function docsRef(uid) {
     return collection(db, 'users', uid, 'docs');
 }
 
-function getLocalDocs() {
+function readLocalDocs() {
+    if (typeof window.obterDocumentosLocais === 'function') {
+        return window.obterDocumentosLocais();
+    }
     try {
-        const list = JSON.parse(localStorage.getItem(STORAGE_DOCS_KEY) || '[]');
+        const list = JSON.parse(localStorage.getItem('cales_documentos_salvos') || '[]');
         return Array.isArray(list) ? list : [];
     } catch {
         return [];
     }
 }
 
-function setLocalDocs(docs) {
-    localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(docs));
+function writeLocalDocs(docs) {
+    if (typeof window.salvarDocumentosLocais === 'function') {
+        window.salvarDocumentosLocais(docs);
+    } else {
+        localStorage.setItem('cales_documentos_salvos', JSON.stringify(docs));
+    }
 }
 
 async function saveDoc(docPayload) {
@@ -66,95 +70,14 @@ async function listDocs() {
 async function removeDoc(docId) {
     if (!currentUser || !docId) return;
     await deleteDoc(doc(docsRef(currentUser.uid), docId));
-
-    const filtered = getLocalDocs().filter(d => d.id !== docId);
-    setLocalDocs(filtered);
-    if (localStorage.getItem(STORAGE_ACTIVE_ID_KEY) === docId) {
-        localStorage.removeItem(STORAGE_ACTIVE_ID_KEY);
-    }
-    renderMergedDocs(filtered);
-}
-
-function openCloudOrLocalDoc(targetDoc) {
-    if (!targetDoc) return;
-    localStorage.setItem(STORAGE_ACTIVE_ID_KEY, targetDoc.id);
-
-    if (typeof restoreDocument === 'function') {
-        restoreDocument(targetDoc.contentHtml || '');
-    } else {
-        const flow = document.getElementById('doc-flow');
-        if (flow) flow.innerHTML = targetDoc.contentHtml || '';
-        localStorage.setItem('cales_documento_html', targetDoc.contentHtml || '');
-    }
-
-    if (typeof docHistory !== 'undefined' && Array.isArray(docHistory)) {
-        docHistory.length = 0;
-        if (typeof docRedoStack !== 'undefined') docRedoStack.length = 0;
-        if (typeof saveHistoryState === 'function') saveHistoryState();
-    }
-
-    document.getElementById('docs-drawer')?.classList.remove('open');
-    document.getElementById('docs-backdrop')?.classList.remove('open');
-}
-
-function renderMergedDocs(docs) {
-    const listEl = document.getElementById('saved-docs-list');
-    if (!listEl) return;
-
-    const activeId = localStorage.getItem(STORAGE_ACTIVE_ID_KEY);
-    listEl.innerHTML = '';
-
-    if (!docs.length) {
-        const empty = document.createElement('p');
-        empty.className = 'docs-empty-msg';
-        empty.textContent = 'Sem documentos para listar :/';
-        listEl.appendChild(empty);
-        return;
-    }
-
-    docs.forEach(docItem => {
-        const item = document.createElement('div');
-        item.className = 'saved-doc-item' + (docItem.id === activeId ? ' active' : '');
-        item.setAttribute('role', 'button');
-        item.setAttribute('tabindex', '0');
-
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'saved-doc-title';
-        titleSpan.textContent = docItem.title || 'Documento';
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'saved-doc-del';
-        delBtn.title = 'Remover da lista e da nuvem';
-        delBtn.textContent = '×';
-        delBtn.addEventListener('click', async e => {
-            e.stopPropagation();
-            if (currentUser) {
-                await removeDoc(docItem.id).catch(err => console.warn('[Nuvem]', err.message));
-            } else {
-                const next = getLocalDocs().filter(d => d.id !== docItem.id);
-                setLocalDocs(next);
-                renderMergedDocs(next);
-            }
-        });
-
-        item.addEventListener('click', () => openCloudOrLocalDoc(docItem));
-        item.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                openCloudOrLocalDoc(docItem);
-            }
-        });
-
-        item.append(titleSpan, delBtn);
-        listEl.appendChild(item);
-    });
 }
 
 async function syncAndRenderCloudDocs() {
-    const localDocs = getLocalDocs();
+    const localDocs = readLocalDocs();
     if (!currentUser) {
-        renderMergedDocs(localDocs);
+        if (typeof window.renderizarListaDocumentos === 'function') {
+            window.renderizarListaDocumentos(localDocs);
+        }
         return localDocs;
     }
 
@@ -179,8 +102,10 @@ async function syncAndRenderCloudDocs() {
         (a, b) => Date.parse(b.savedAt || 0) - Date.parse(a.savedAt || 0)
     );
 
-    setLocalDocs(merged);
-    renderMergedDocs(merged);
+    writeLocalDocs(merged);
+    if (typeof window.renderizarListaDocumentos === 'function') {
+        window.renderizarListaDocumentos(merged);
+    }
     return merged;
 }
 
@@ -206,17 +131,6 @@ function hookEditorSync() {
     window.sincronizarDocumentoAtualNaLista = wrapped;
 }
 
-function observeDrawerOpen() {
-    const menuBtn = document.getElementById('docs-menu-btn');
-    menuBtn?.addEventListener('click', () => {
-        if (currentUser) {
-            setTimeout(() => {
-                syncAndRenderCloudDocs().catch(err => console.warn('[Nuvem]', err.message));
-            }, 60);
-        }
-    });
-}
-
 window.CalishNuvem = {
     saveDoc,
     listDocs,
@@ -226,10 +140,12 @@ window.CalishNuvem = {
 
 function init() {
     hookEditorSync();
-    observeDrawerOpen();
 
     window.CalishAuth?.onAuthChange(user => {
         currentUser = user || null;
+        if (typeof window.atualizarRodapeContaDocs === 'function') {
+            window.atualizarRodapeContaDocs(currentUser);
+        }
         if (currentUser) {
             syncAndRenderCloudDocs().catch(err => console.warn('[Nuvem]', err.message));
         }
@@ -240,5 +156,4 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {
     init();
-            }
-            
+}
